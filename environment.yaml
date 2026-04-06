@@ -1,0 +1,56 @@
+# Conda environment for the SO-101 RL pick-and-place project.
+#
+# Create:  conda env create -f environment.yaml
+# Activate: conda activate rl_arm
+# Update:  conda env update -f environment.yaml --prune
+#
+# PyTorch is installed via the official pytorch channel.
+# Remove the `pytorch-cuda` line (and change `pytorch-cuda` channel to
+# `cpuonly`) if running on a CPU-only machine.
+
+name: rl_arm
+
+channels:
+  - pytorch           # official PyTorch builds (GPU + CPU)
+  - nvidia            # CUDA toolkit matching pytorch-cuda
+  - conda-forge       # most up-to-date community packages
+  - defaults
+
+dependencies:
+  # ── Core runtime ────────────────────────────────────────────────────
+  - python=3.10
+  - numpy>=1.24
+  - scipy>=1.11
+
+  # ── Deep learning (GPU) ─────────────────────────────────────────────
+  # For CPU-only, replace the three lines below with:
+  #   - pytorch::pytorch
+  #   - pytorch::torchvision
+  #   - pytorch::cpuonly
+  - pytorch::pytorch>=2.1
+  - pytorch::torchvision>=0.16
+  - pytorch::pytorch-cuda=12.1   # match your CUDA driver version
+
+  # ── Utilities ────────────────────────────────────────────────────────
+  - pyyaml>=6.0
+  - matplotlib>=3.7
+  - tqdm>=4.65
+  - setuptools=68.2.2  # 82.x breaks pkg_resources on Arch Linux + conda; 68.x is last known-good
+  - pip
+
+  # ── Pip-only packages ─────────────────────────────────────────────────
+  - pip:
+    # Gymnasium (standard RL environment interface)
+    - gymnasium>=0.29.1
+
+    # PyBullet physics simulator
+    - pybullet>=3.2.6
+
+    # Stable-Baselines3 (SAC implementation); [extra] adds tensorboard + rich
+    - stable-baselines3[extra]>=2.2.0
+
+    # Hindsight Experience Replay wrapper (SAC+HER)
+    # Included in stable-baselines3 >= 1.7 — no separate package needed.
+
+    # TensorBoard for training visualisation
+    - tensorboard>=2.14.0

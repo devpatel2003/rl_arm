@@ -1,0 +1,28 @@
+# Training results / saved models
+sac_results/
+sac_her_results/
+sac_her_yaw_results/
+sac_yaw_results/
+her_grasped_results/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Robot mesh binaries (large STLs)
+assets/
+
+# External library (not our code)
+lerobot/
+
+# Misc
+example_code_used_to_assist_in_coding/
+*.pdf
+*.zip
+
+# Submission snapshot (duplicates + PDF)
+submission/
+
+# Claude project instructions
+CLAUDE.md

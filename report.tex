@@ -1,0 +1,354 @@
+\documentclass[12pt,a4paper]{article}
+
+% ── Packages ─────────────────────────────────────────────────────────────────
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{parskip}
+\usepackage{microtype}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{array}
+
+% ── Hyperref setup ────────────────────────────────────────────────────────────
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  urlcolor=blue!60!black,
+  citecolor=blue!60!black,
+}
+
+% ── Listings style ────────────────────────────────────────────────────────────
+\lstdefinestyle{consolestyle}{
+  backgroundcolor=\color{gray!10},
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single,
+  framerule=0.4pt,
+  rulecolor=\color{gray!40},
+  xleftmargin=0.5em,
+  xrightmargin=0.5em,
+  aboveskip=0.8em,
+  belowskip=0.8em,
+  showstringspaces=false,
+  numbers=none,
+}
+
+\lstdefinestyle{pythonstyle}{
+  language=Python,
+  backgroundcolor=\color{gray!10},
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{blue!70!black}\bfseries,
+  stringstyle=\color{green!50!black},
+  commentstyle=\color{gray!70}\itshape,
+  breaklines=true,
+  frame=single,
+  framerule=0.4pt,
+  rulecolor=\color{gray!40},
+  xleftmargin=0.5em,
+  xrightmargin=0.5em,
+  aboveskip=0.8em,
+  belowskip=0.8em,
+  showstringspaces=false,
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  numbersep=5pt,
+}
+
+% ── Header / footer ──────────────────────────────────────────────────────────
+\pagestyle{fancy}
+\fancyhf{}
+\rhead{SO-101 Pick-and-Place RL — Phase 2 Report}
+\lhead{}
+\cfoot{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% ── Title ─────────────────────────────────────────────────────────────────────
+\title{
+  \vspace{-1cm}
+  {\Large Reinforcement Learning Project --- Phase 2 Report}\\[0.4em]
+  {\large SO-101 5-DOF Arm: Tabletop Pick-and-Place}
+}
+\author{[Student Name]}
+\date{\today}
+
+% ─────────────────────────────────────────────────────────────────────────────
+\begin{document}
+\maketitle
+\tableofcontents
+\bigskip\hrule\bigskip
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Environment Installation and Confirmation}
+\label{sec:env}
+
+The project targets a SO-101 5-DOF robot arm performing a tabletop
+pick-and-place task.  The simulation stack (PyBullet physics engine, Gymnasium
+wrapper, Stable-Baselines3 SAC implementation) was installed inside a dedicated
+Conda environment defined by \texttt{environment.yaml}.
+
+\subsection{Installation Steps}
+
+\begin{lstlisting}[style=consolestyle]
+conda env create -f environment.yaml
+conda activate rl_arm
+\end{lstlisting}
+
+The environment installs the following core dependencies:
+\begin{itemize}[noitemsep]
+  \item \texttt{gymnasium} --- standardised RL environment API
+  \item \texttt{pybullet} --- rigid-body physics simulation
+  \item \texttt{pybullet\_data} --- bundled URDF assets (table, plane)
+  \item \texttt{stable-baselines3} --- SAC implementation
+  \item \texttt{torch} --- neural network backend
+  \item \texttt{numpy}, \texttt{pyyaml}, \texttt{matplotlib}
+\end{itemize}
+
+\subsection{Smoke Test}
+
+A single-episode smoke test is run by executing the environment directly:
+
+\begin{lstlisting}[style=consolestyle]
+python environment.py
+\end{lstlisting}
+
+This launches the PyBullet GUI, resets the environment, and steps through one
+full episode using random actions, confirming that physics, URDF loading, reward
+computation, and termination logic all function correctly.
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Training Script Console Output}
+\label{sec:output}
+
+The training script (\texttt{training\_script.py}) prints a structured
+confirmation block immediately after constructing and resetting the environment,
+before any training begins.  A representative run produces the following output:
+
+\begin{lstlisting}[style=consolestyle]
+=== Environment Confirmation ===
+Observation Space: shape=(18,), dtype=float32, low=-inf, high=inf
+Action Space:      shape=(6,),  dtype=float32, low=-1.000, high=1.000
+Device:            cuda
+Architecture:      MlpPolicy [512, 512] relu | log_std_init=0
+Reset observation shape: (18,)
+Step executed successfully. Reward: -0.0023, Terminated: False
+================================
+\end{lstlisting}
+
+\noindent
+The relevant code that produces this output is shown below:
+
+\begin{lstlisting}[style=pythonstyle, caption={Confirmation block in \texttt{training\_script.py}, lines 111--132}]
+print("=== Environment Confirmation ===")
+print(
+    f"Observation Space: shape={env.observation_space.shape}, "
+    f"dtype={env.observation_space.dtype}, "
+    f"low={env.observation_space.low.min():.3f}, "
+    f"high={env.observation_space.high.max():.3f}"
+)
+print(
+    f"Action Space: shape={env.action_space.shape}, "
+    f"dtype={env.action_space.dtype}, "
+    f"low={env.action_space.low.min():.3f}, "
+    f"high={env.action_space.high.max():.3f}"
+)
+print(f"Device: {device_str}")
+print(f"Architecture: {arch_summary}")
+print(f"Reset observation shape: {obs.shape}")
+print(
+    f"Step executed successfully. "
+    f"Reward: {step_reward:.4f}, Terminated: {step_terminated}"
+)
+\end{lstlisting}
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Space Verification and Phase~1 Comparison}
+\label{sec:verification}
+
+\subsection{Observation Space}
+
+The confirmed observation space is an 18-dimensional \texttt{float32} box.
+Table~\ref{tab:obs} maps each dimension group to its semantic meaning.
+
+\begin{table}[h]
+  \centering
+  \caption{Observation vector layout ($\mathbf{o}_t \in \mathbb{R}^{18}$)}
+  \label{tab:obs}
+  \begin{tabular}{clcc}
+    \toprule
+    Dims & Symbol & Description & Range \\
+    \midrule
+    0--4  & $\mathbf{q}_t$    & Joint positions (rad)               & $[\text{lower}_i,\,\text{upper}_i]$ \\
+    5--9  & $\dot{\mathbf{q}}_t$ & Joint velocities (rad/s)         & $(-\infty, +\infty)$ \\
+    10--12 & $\Delta\mathbf{p}_\text{obj}$ & Object pos $-$ EE pos (m) & $(-\infty, +\infty)$ \\
+    13--15 & $\Delta\mathbf{p}_\text{goal}$ & Goal pos $-$ EE pos (m) & $(-\infty, +\infty)$ \\
+    16   & $g_t$              & Gripper closure $[0,1]$             & $[0,1]$ \\
+    17   & $v_t$              & EE-to-object visibility (raycast)   & $\{0,1\}$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\noindent
+\textbf{Note:} The grasp signal $\hat{g}_t$ described in the Phase~1 proposal
+was subsequently merged into the \texttt{info} dictionary rather than the
+observation vector, keeping the observation at 18 dimensions rather than the
+originally proposed 19.  This simplifies the input to the policy while
+preserving full observability for diagnostics.
+
+\subsection{Action Space}
+
+The confirmed action space is a 6-dimensional continuous box:
+
+\begin{equation}
+  \mathbf{a}_t = [\Delta q_1,\; \Delta q_2,\; \Delta q_3,\; \Delta q_4,\; \Delta q_5,\; u_g]
+  \in [-0.10,\,+0.10]^5 \times [0,\,1]
+\end{equation}
+
+where $\Delta q_i$ are incremental joint commands (capped at
+$\pm$\texttt{max\_delta\_q} = 0.10~rad) and $u_g$ is the gripper command
+(thresholded at 0.5).  This matches the Phase~1 proposal exactly.
+
+\subsection{Device}
+
+Training uses CUDA when a GPU is available (\texttt{device: "auto"} in
+\texttt{config.yaml}), falling back to CPU otherwise.  The confirmation
+printout reflects the actual device selected at runtime.
+
+\subsection{Discussion of Challenges}
+
+Several challenges were identified during implementation and smoke-testing:
+
+\begin{enumerate}[noitemsep]
+  \item \textbf{Coordinate-frame alignment.}  The SO-101 URDF uses a fixed
+    \texttt{world} root link.  Mounting the base at
+    $(0,\,-0.037,\,0.625)$~m with a yaw of $\pi/2$ orients the arm to face
+    the $+Y$ workspace.  Getting this transform correct required careful
+    inspection of the URDF and iterative testing in the GUI.
+
+  \item \textbf{Table self-collision.}  At the all-zero joint configuration the
+    arm collides with the table surface.  The home configuration was set to
+    $[0,\,-1.0,\,1.0,\,0,\,0]$ to lift the elbow clear.  Robot--table
+    collision filtering is also applied via \texttt{setCollisionFilterPair}
+    for all link pairs.
+
+  \item \textbf{Sparse grasp signal.}  With random exploration, successful
+    grasps are extremely rare.  SAC alone is unlikely to discover the grasp
+    behaviour without significant data; Hindsight Experience Replay (HER) is
+    planned for Phase~3 to address this.
+
+  \item \textbf{Simulation speed vs.\ parallelism.}  PyBullet is single-threaded
+    per instance.  The current setup uses 8 parallel \texttt{SubprocVecEnv}
+    workers to achieve sufficient sample throughput.
+
+  \item \textbf{Reachability of spawn points.}  Uniform sampling over the spawn
+    bounding box can place objects outside the arm's kinematic reach.  A
+    rejection-sampling procedure (\texttt{\_sample\_reachable()}) enforces an
+    annular constraint $[0.08,\,0.35]$~m from the shoulder-pan axis.
+\end{enumerate}
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Implementation Approach}
+\label{sec:approach}
+
+\subsection{Algorithm Choice: SAC via Stable-Baselines3}
+
+The project uses \textbf{Soft Actor-Critic (SAC)} as the primary algorithm,
+accessed through the \textbf{Stable-Baselines3 (SB3)} library rather than
+implemented from scratch.  The justification for this choice is as follows:
+
+\begin{itemize}
+  \item \textbf{Correctness guarantees.}  SB3's SAC is a well-tested,
+    peer-reviewed implementation used widely in robotics research.  Writing SAC
+    from scratch introduces a significant debugging burden (e.g.\ twin-critic
+    targets, entropy temperature tuning, replay buffer) that would consume time
+    better spent on environment design and reward shaping.
+
+  \item \textbf{Modularity.}  SB3 exposes clean interfaces for custom callbacks,
+    policy architectures (\texttt{policy\_kwargs}), and vectorised environments,
+    all of which are used here.
+
+  \item \textbf{Reproducibility.}  SB3 provides deterministic seeding and
+    TensorBoard integration out-of-the-box, which are important for comparing
+    ablations.
+
+  \item \textbf{HER integration.}  SB3 ships a \texttt{HerReplayBuffer} that
+    can be swapped in for the standard replay buffer with a single config
+    change, making the planned SAC+HER extension straightforward.
+\end{itemize}
+
+\subsection{What is Custom-Built}
+
+While the SAC core is from SB3, the following components are written entirely
+from scratch for this project:
+
+\begin{itemize}[noitemsep]
+  \item \texttt{environment.py} --- the full Gymnasium environment including
+    URDF loading, joint discovery, reward shaping, grasp detection, visibility
+    raycasting, and spawn randomisation.
+  \item \texttt{actor\_critic.py} --- network architecture configuration
+    (\texttt{build\_policy\_kwargs}).
+  \item \texttt{sac\_agent.py} --- thin wrapper around SB3 SAC providing a
+    project-specific training, evaluation, save, and load API.
+  \item \texttt{training\_script.py} --- full training pipeline with parallel
+    environments, evaluation callbacks, checkpoint saving, and logging.
+  \item \texttt{utils.py} --- config loading, seed management, and result
+    plotting utilities.
+\end{itemize}
+
+\subsection{Planned Phase~3 Extension}
+
+In Phase~3, HER will be enabled by replacing SB3's standard replay buffer with
+\texttt{HerReplayBuffer} using the \texttt{future} goal-selection strategy.
+The goal vector for HER relabelling will be the final achieved object position
+in each trajectory, consistent with the \texttt{GoalEnv} interface that
+\texttt{PickAndPlaceEnv} will be extended to support.
+
+% ─────────────────────────────────────────────────────────────────────────────
+\appendix
+\section{AI Usage Log}
+\label{app:ai}
+
+\renewcommand{\arraystretch}{1.3}
+\begin{table}[h!]
+  \centering
+  \caption{AI tool usage log}
+  \label{tab:ai}
+  \begin{tabular}{>{\raggedright}p{2.5cm} >{\raggedright}p{3cm} >{\raggedright}p{5.5cm} >{\raggedright\arraybackslash}p{4cm}}
+    \toprule
+    \textbf{Date} & \textbf{Tool / Model} & \textbf{Prompt / Task} & \textbf{How output was used} \\
+    \midrule
+    2026-02-10 & Claude Sonnet 4.6 (Claude Code) &
+      Debug table-collision issue: arm falls through table on reset &
+      Identified missing collision filter; implemented \texttt{setCollisionFilterPair} loop in \texttt{\_load\_robot()} \\
+    \midrule
+    2026-02-14 & Claude Sonnet 4.6 (Claude Code) &
+      Implement rejection-sampling for reachable spawn points within annular workspace &
+      Reviewed generated \texttt{\_sample\_reachable()} method; integrated with minor edits into \texttt{environment.py} \\
+    \midrule
+    2026-02-18 & Claude Sonnet 4.6 (Claude Code) &
+      Design reward shaping: dense reach/lift/place bonuses and grasp event reward &
+      Used as a starting point; adjusted weight values (\texttt{w\_reach}, \texttt{w\_lift}, \texttt{w\_place}) after empirical testing \\
+    \midrule
+    2026-02-22 & Claude Sonnet 4.6 (Claude Code) &
+      Write training pipeline with SB3 SubprocVecEnv, EvalCallback, CheckpointCallback &
+      Reviewed and adapted; added \texttt{SuccessRateCallback} and adjusted callback frequencies \\
+    \midrule
+    2026-03-01 & Claude Sonnet 4.6 (Claude Code) &
+      Generate \LaTeX{} report template for Phase 2 submission &
+      Used as a structural scaffold; all technical content written or verified by the student \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\noindent
+All AI-generated code was reviewed, tested, and modified before integration.
+No AI output was submitted without verification.  The overall project
+architecture, reward design decisions, and experimental choices are the
+student's own work.
+
+\end{document}

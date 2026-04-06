@@ -1,0 +1,125 @@
+# ============================================================================
+# SO-101 Pick-and-Place — HER Curriculum Configuration
+# Phase 1 (plain SAC): reach + grasp + lift only — w_place=0, success disabled
+# Phase 2 (SAC+HER):  full task — restore w_place and success_bonus
+#
+# Usage:
+#   python her_curriculum_script.py --config config_yaw_her.yaml
+# ============================================================================
+
+# ── Run mode ────────────────────────────────────────────────────────────────
+run_mode: "train"
+goal_env_module: "goal_env_yaw"     # explicit module name — avoids deriving "goal_env_yaw_her" from filename
+
+# ── Environment ─────────────────────────────────────────────────────────────
+env:
+  urdf_path: "so_arm101.urdf"
+  render: false
+
+  # Physics
+  sim_timestep: 0.004167
+  n_substeps: 4
+
+  # Episode
+  max_steps: 500
+  success_threshold: 0.03
+
+  # Robot
+  home_config: [0.0, -1.0, 1.0, 0.0, 0.0]
+  start_config_noise: 0.3
+  robot_base_pos: [0.0, -0.037, 0.625]
+  robot_base_orn: [0.0, 0.0, 1.5708]
+  max_delta_q: 0.10
+
+  # Scene geometry
+  table_height: 0.625
+  object_half_size: 0.018
+
+  # Spawn bounds
+  obj_spawn_bounds:
+    x: [-0.15, 0.15]
+    y: [0.15, 0.35]
+  goal_spawn_bounds:
+    x: [-0.15, 0.15]
+    y: [0.15, 0.35]
+  min_obj_goal_dist: 0.10
+  goal_z_range: [0.0, 0.0]
+
+  # Reachability rejection-sampling bounds
+  reach_min: 0.08
+  reach_max: 0.35
+
+  # Reward shaping weights
+  # Phase 1 goal: reach → grasp → lift. Placement disabled (w_place=0, success_bonus=0).
+  # Phase 2 (HER) restores placement via compute_reward() relabelling.
+  w_reach: 1.0
+  w_lift: 4.0                       # doubled vs config_yaw.yaml — lifting is the sole Phase 1 objective
+  w_place: 0.0                      # disabled — agent must not learn to push/nudge before grasping
+  w_action_reg: 0.002
+  w_proximity: 0.05                 # stronger pull into grasp attempt (was 0.01)
+  proximity_threshold: 0.06
+  w_pregrasp: 0.5                   # stronger contact gradient (was 0.3)
+  pregrasp_dist_threshold: 0.10
+  lift_height: 0.02
+  contact_force_max: 20.0
+  min_grasp_force: 2.0
+  min_gripper_closure: 0.55
+  grasp_bonus: 100.0
+  success_bonus: 0.0                # disabled in Phase 1 — no placement reward so agent can't succeed
+  collision_penalty: -1.0
+  drop_penalty: -100.0              # matches grasp_bonus exactly: grasp→drop→regrasp nets 0, no farming
+  w_hold: 1.0                       # flat per-step bonus while constrained and lifted — only sustained signal
+  debug_reward: false
+
+# ── SAC algorithm ───────────────────────────────────────────────────────────
+sac:
+  learning_rate: 1.5e-4
+  buffer_size: 1_000_000
+  learning_starts: 15_000           # > max_steps × n_envs (500×28=14k)
+  batch_size: 1024
+  tau: 0.01
+  gamma: 0.98
+  train_freq: 1
+  gradient_steps: 2
+  ent_coef: "auto"
+  target_entropy: "auto"
+  total_timesteps: 60_000_000
+  phase1_steps: 25_000_000          # was 12M — grasp rate still climbing at 12M cutoff, not yet stable
+  verbose: 1
+  device: "auto"
+
+# ── Network architecture ─────────────────────────────────────────────────────
+network:
+  net_arch: [512, 512]
+  activation_fn: "relu"
+  log_std_init: -1
+
+# ── Training logistics ───────────────────────────────────────────────────────
+training:
+  seed: 42
+  n_envs: 28
+  eval_freq: 1_250
+  checkpoint_freq: 6_250
+  n_eval_episodes: 10
+
+# ── Phase 2 environment overrides ────────────────────────────────────────────
+# Keys here are merged on top of env: above when Phase 2 starts.
+# Restores placement signal that was disabled for Phase 1.
+phase2_env:
+  w_place: 2.0                      # re-enable placement reward (was 0 in Phase 1)
+  success_bonus: 100.0              # re-enable success termination
+  grasp_bonus: 50.0                 # reduce back — grasping is already known; placement is now the goal
+  w_lift: 2.0                       # reduce back — lifting for its own sake no longer needed
+
+# ── HER (Phase 2 only) ───────────────────────────────────────────────────────
+her:
+  n_sampled_goal: 2                 # conservative — reduces forgetting pressure vs n=4
+  goal_selection_strategy: "final"  # "future" caused do-nothing collapse: most future states are
+                                    # pre-grasp (object hasn't moved) → HER teaches leaving object in place
+
+# ── Paths ────────────────────────────────────────────────────────────────────
+paths:
+  results_dir:     "sac_yaw_results/"
+  her_results_dir: "sac_her_yaw_results/"
+  deploy_model_path: ""
+  resume_checkpoint: ""

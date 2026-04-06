@@ -1,0 +1,129 @@
+I am building a reinforcement learning project for a robotic pick-and-place task using a 
+SO-101 robotic arm in PyBullet, wrapped as a Gymnasium environment. I need you to create 
+environment.py as completely and correctly as possible.
+
+
+
+OBSERVATION SPACE (continuous, Box):
+Total dimension: 18 values as a flat numpy float32 array.
+
+Components:
+1. Joint positions qt: 5 values, bounds [-π, π] rad
+2. Joint velocities q̇t: 5 values, bounds [-3.0, 3.0] rad/s
+3. Relative object position Δp_obj: 3 values (x,y,z),
+   x,y bounds [-0.5, 0.5] m, z bounds [-0.2, 0.5] m
+4. Relative goal position Δp_goal: 3 values (x,y,z),
+   same bounds as object position
+5. Gripper state gt: 1 value, bounds [0, 1]
+6. Object visibility flag vt: 1 value, {0, 1} (binary, but included in Box space as float)
+7. Inferred grasp signal ĝt: 1 value, {0, 1} (binary, included in Box space as float)
+
+NOTE: In simulation, use PyBullet ground truth for object/goal positions instead of camera 
+perception. vt should be computed by raycasting or a simple geometric occlusion check ĝt should be inferred from gripper joint force/contact.
+
+
+ACTION SPACE (continuous, Box):
+Total dimension: 6 values 
+
+Components:
+1. Δq1..Δq5: incremental joint angle changes, bounds (determin this value in rad based on max velocity)
+2. ug: gripper command, bounds [0, 1] — threshold at 0.5 to determine open/close
+
+
+REWARD FUNCTION:
+Implement all of the following terms:
+
+Dense:
+- Reaching term: +0.01 * Δd_obj (improvement in end-effector to object distance per step)
+- Placing term: +0.02 * Δd_goal (only active when ĝt = 1; improvement in object to goal 
+  distance per step)
+- Action regularization: -0.1 * ||Δq|| 
+
+Sparse:
+- Grasp event bonus: +10 when ĝt transitions from 0 → 1 (first grasp per episode only)
+- Success bonus: +100 when object is within success_threshold distance of goal AND ĝt = 1
+- Safety penalties: -100 for table/self collision; -100 for dropping object after grasp 
+  (ĝt transitions 1 → 0 after grasp bonus was already given)
+
+
+EPISODE & RESET LOGIC:
+- Object spawned randomly within a defined tabletop region. Make these bounds configurable.
+- Goal marker spawned randomly in a separate or overlapping tabletop region
+- Arm resets to a fixed neutral/home joint configuration each episode.
+- Episode terminates on: success, collision penalty, object drop after grasp, or 
+  max_steps exceeded (default 1000, configurable).
+
+
+SIMULATION SETUP:
+- PyBullet physics with a ground plane and a table (use a simple box URDF or 
+  pybullet.loadURDF("table/table.urdf") from pybullet_data).
+- Load the SO-101 arm from the URDF path in config.
+- Use a small box as the manipulable object.
+- Use a visual-only flat circle the goal marker (no collision).
+- Gravity: -9.81 m/s² on z-axis.
+- Simulation timestep: configurable, default 1/240 s.
+- Support both GUI (render=True) and DIRECT (headless) modes.
+
+
+CODE STRUCTURE REQUIREMENTS:
+The class must be named PickAndPlaceEnv and inherit from gymnasium.Env.
+
+Implement the following methods, each with a complete Google-style docstring:
+
+- __init__(self, config: dict, render: bool = False)
+  Load config, initialize PyBullet, define observation/action spaces, 
+  set all internal state variables.
+
+- reset(self, seed=None, options=None) -> tuple[np.ndarray, dict]
+  Reset physics, respawn objects and arm, return initial observation and info dict.
+
+- step(self, action: np.ndarray) -> tuple[np.ndarray, float, bool, bool, dict]
+  Apply action, step simulation, compute reward, check termination. 
+  Return (obs, reward, terminated, truncated, info).
+  info dict should include: {'success': bool, 'grasp_achieved': bool, 
+  'distance_to_object': float, 'distance_to_goal': float}
+
+- _get_observation(self) -> np.ndarray
+  Compute and return the full 18-dim observation vector.
+
+- _compute_reward(self, action: np.ndarray) -> tuple[float, bool, bool]
+  Compute all reward terms, return (reward, terminated, truncated).
+
+- _check_collision(self) -> bool
+  Check for self-collisions or collisions with the table.
+
+- _check_grasp(self) -> bool
+  Infer whether the object is grasped using contact points and gripper state.
+
+- _check_visibility(self) -> bool
+  Return True if object is visible (use ground truth in simulation, 
+  or a simple geometric check; document the simplification clearly).
+
+- _apply_action(self, action: np.ndarray) -> None
+  Clip action to bounds, apply incremental joint position commands via 
+  pybullet.setJointMotorControl2, apply gripper command.
+
+- _get_end_effector_pose(self) -> np.ndarray
+  Return the 3D Cartesian position of the end-effector link.
+
+- render(self) -> None
+  No-op if using GUI mode (PyBullet handles it). Document this.
+
+- close(self) -> None
+  Disconnect PyBullet.
+
+---
+
+DOCSTRING STYLE:
+
+def choose_action(self, state: np.ndarray) -> int:
+    """Selects an action using the epsilon-greedy policy.
+
+    Args:
+        state (np.ndarray): Current environment observation vector.
+
+    Returns:
+        int: Index of the selected action.
+    """
+
+---

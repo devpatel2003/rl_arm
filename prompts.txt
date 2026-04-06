@@ -1,0 +1,69 @@
+i ran a training loop for 12M timesteps and my grasp rate didnt improve, it would stay around 0 and sometimes go up to 0.1. So it looks like its not learing the grasp behaviour too well, can you check if the observations provide enough info to perform the task. Also the gripper will sometimes phase through the table, i am also wondering if the collisions on the box is correct since i reduced the size of the box
+
+Update the reward logic in environment.py to make the task explicitly phase-based and prevent the policy from lifting the block too high and camping above the shoulder joint.
+
+Goal behavior:
+1. Reach object
+2. Close gripper near object
+3. Secure grasp
+4. Lift only to a useful transport height
+5. Move object toward goal
+6. Place object at the goal
+
+Modify _compute_reward() with these rules:
+
+1) Add explicit phase gating
+- Before grasp constraint is attached:
+  - enable reach reward
+  - enable proximity reward only when near object and gripper is closing
+  - enable pre-grasp contact reward only when near object and gripper is closing
+  - do NOT reward lift
+  - do NOT reward object-to-goal progress
+- After grasp constraint is attached but before transport height is reached:
+  - disable reach reward
+  - disable pre-grasp reward
+  - reward lift progress only
+- After grasp constraint is attached and transport height is reached:
+  - disable lift reward
+  - reward object-to-goal progress
+  - add small grasp hold reward
+
+2) Prevent over-lifting / shoulder camping
+- Define a transport height slightly above the lift threshold, for example:
+  transport_height = self._lift_threshold + 0.03
+- Reward upward motion only until the object reaches transport_height
+- Once above transport_height, give no more positive lift reward
+- Add a mild penalty if the object is carried too high above transport_height, so the agent does not learn to hold it above the shoulder joint
+
+3) Prevent hitting / pushing exploits
+- Add a penalty when the object moves toward the goal before the grasp constraint is attached
+- Do not reward any object-to-goal improvement unless the object is grasped and at or above transport height
+
+4) Grasp event handling
+- Give the grasp bonus once when the grasp constraint first attaches, not when the lifted grasp condition becomes true
+
+5) Placement / success behavior
+- Success should require:
+  - object close to goal
+  - object near table height / placed down
+- Do not allow success from simply hovering the object above the goal
+- Keep success bonus and termination on success
+
+6) Keep implementation simple
+- Use:
+  constrained_grasp = self._grasp_constraint_id >= 0
+- Only change _compute_reward() and add minimal helper variables/constants if needed
+- Do not change reset(), observation format, action space, or physics logic
+
+Desired reward structure:
+- Phase 1: reach
+- Phase 2: pre-grasp close/contact
+- Phase 3: grasp event
+- Phase 4: lift to transport height
+- Phase 5: transport toward goal
+- Phase 6: place at goal
+
+Return the final _compute_reward() as ready-to-paste code only.
+
+
+ssssssss

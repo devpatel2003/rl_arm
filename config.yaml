@@ -1,0 +1,125 @@
+# ============================================================================
+# SO-101 Pick-and-Place — Master Configuration
+# All paths are relative to the project root (where this file lives).
+# Keys are grouped by consumer: env → PickAndPlaceEnv, sac → SACAgent,
+# network → actor_critic.build_policy_kwargs, training → training_script.py
+# ============================================================================
+
+# ── Run mode ────────────────────────────────────────────────────────────────
+# 'train'  — full training pipeline (Sections 1–4 of training_script.py)
+# 'deploy' — skip training; load saved model and evaluate with render=True
+run_mode: "train"
+
+# ── Environment ─────────────────────────────────────────────────────────────
+env:
+  urdf_path: "so_arm101.urdf"       # path to the SO-101 URDF (relative to CWD or absolute)
+  render: false                      # set true for GUI; false for headless training
+
+  # Physics
+  sim_timestep: 0.004167            # 1/240 s  (240 Hz physics)
+  n_substeps: 4                     # sim steps per action → 60 Hz control
+
+  # Episode
+  max_steps: 1000               # truncation horizon
+  success_threshold: 0.05           # metres; object-to-goal distance for success
+
+  # Robot
+  home_config: [0.0, -1.0, 1.0, 0.0, 0.0]   # [pan, lift, elbow, wrist_flex, wrist_roll]
+  start_config_noise: 0.3                      # uniform noise (rad) added to home_config at each reset; 0 = fixed start
+  robot_base_pos: [0.0, -0.037, 0.625]        # world-frame base position
+  robot_base_orn: [0.0, 0.0, 1.5708]          # [roll, pitch, yaw] rad — yaw=π/2 faces +Y
+  max_delta_q: 0.10                            # max joint increment per action (rad)
+
+  # Scene geometry
+  table_height: 0.625               # surface z of pybullet_data table.urdf
+  object_half_size: 0.018           # half-side of the cubic object (m)
+
+  # Spawn bounds — WORLD frame; robot base at (0, 0, 0.625) facing +Y
+  obj_spawn_bounds:
+    x: [-0.15, 0.15]
+    y: [0.15, 0.35]
+  goal_spawn_bounds:
+    x: [-0.15, 0.15]
+    y: [0.15, 0.35]
+  min_obj_goal_dist: 0.10          # minimum spawn separation (m)
+  goal_z_range: [0.0, 0.0]         # goal height range above table surface (m); [0,0] = flat on table; aerial goals require HER
+
+  # Reachability rejection-sampling bounds (horizontal distance from shoulder-pan axis)
+  reach_min: 0.08                   # dead zone radius (m)
+  reach_max: 0.35                   # maximum horizontal reach (m)
+
+  # Camera
+  use_camera_obs: true               # true → raycast visibility; occluded positions fall back to last-known
+  cam_pos: [0.0, 0.25, 1.2]
+  cam_pos_jitter: [0.05, 0.05, 0.05]   # per-episode randomisation half-range (m)
+
+  # Reward shaping weights
+  w_reach: 1.0                      # dense reaching bonus per metre closed
+  w_lift: 2.0                       # dense lift bonus per metre of upward object movement (while grasping)
+  w_place: 2.0                      # dense placing bonus per metre closed (while grasping AND lifted)
+  w_action_reg: 0.002               # small reg to damp max-amp oscillation near the object (was 0.0)
+  w_proximity: 0.01                  # per-step bonus when EE within proximity_threshold AND gripper closing
+  proximity_threshold: 0.06         # metres; EE-object distance threshold for proximity bonus
+  w_pregrasp: 0.3                   # dense contact-force reward (normalised) bridging reach → grasp
+  pregrasp_dist_threshold: 0.10     # metres; EE-object distance within which pre-grasp reward is active
+  lift_height: 0.02                 # metres above resting position for object to count as lifted
+  contact_force_max: 20.0           # N; clamps the contact-force observation to [0, 1]
+  min_grasp_force: 2.0              # N; minimum jaw contact force to count as a grasp (was 0.5 — too easy to trigger on edge contact)
+  min_gripper_closure: 0.55         # fraction [0=open,1=closed]; gripper must be >55% closed (was 0.35 — allowed barely-open jaw grasp)
+  grasp_bonus: 50.0                 # one-time reward on first successful grasp (was 10 — too small vs discount)
+  success_bonus: 100.0              # episode termination reward on success
+  collision_penalty: -1.0           # dense penalty; no termination — agent must not learn to exit early
+  drop_penalty: -49.0               # discourages drop farming (net pick-drop = +30) without cancelling grasp signal
+  debug_reward: true              # print reward total + grasp/lift/success flags each step
+
+# ── SAC algorithm ───────────────────────────────────────────────────────────
+sac:
+  learning_rate: 1.5e-4             # Adam step size for actor, critic, and entropy (halved to slow critic divergence)
+  buffer_size: 1_000_000            # replay buffer capacity (transitions) — ~480 MB, fits easily in 64 GB RAM
+  learning_starts: 10_000            # random exploration before first update (was 20k — too long with 0% grasp rate)
+  batch_size: 512                  # mini-batch size for gradient updates — standard SAC
+  tau: 0.01                         # soft target-network update coefficient (doubled from 0.005 to reduce Q-overestimation)
+  gamma: 0.98                       # discount factor (lowered from 0.99 to reduce bootstrapping error propagation)
+  train_freq: 1                     # update every N environment steps
+  gradient_steps: 1                 # gradient updates per VecEnv step — keep at 1 to avoid policy collapse
+  ent_coef: "auto"                  # entropy temperature — 'auto' tunes it online
+  target_entropy: "auto"            # SAC target entropy; 'auto' = -n_actions = -6 — more negative = more entropy enforced
+  total_timesteps: 60_000_000          # total environment steps for a training run
+  verbose: 1                        # SB3 verbosity (0=silent, 1=info, 2=debug)
+  device: "auto"                    # 'auto' selects CUDA if available, else CPU
+
+# ── Network architecture ─────────────────────────────────────────────────────
+# Controls actor and both critics via SB3 policy_kwargs.
+# See actor_critic.build_policy_kwargs() for full documentation.
+network:
+  net_arch: [512, 512]              # hidden layer sizes (shared by actor & twin critics)
+  activation_fn: "relu"             # nonlinearity: 'relu' | 'tanh' | 'elu'
+  log_std_init: -1                  # std≈0.37; was 0 (std=1.0 >> action range → tanh saturation, dead gradients)
+
+# ── Training logistics ───────────────────────────────────────────────────────
+training:
+  seed: 42                          # global RNG seed (NumPy, PyTorch, environment)
+  n_envs: 8                         # parallel PyBullet workers (SubprocVecEnv); scale with available CPU cores
+  eval_freq: 1_250                  # EvalCallback: every N VecEnv steps → ×8 workers = 10k real interactions
+  checkpoint_freq: 6_250            # CheckpointCallback: every N VecEnv steps → ×8 = 50k real interactions
+  n_eval_episodes: 10               # episodes per evaluation call
+
+# ── HER (Hindsight Experience Replay) ────────────────────────────────────
+# Used by her_training_script.py with PickAndPlaceGoalEnv.
+# HER relabels past transitions with goals the agent actually reached,
+# turning failed episodes into useful learning signal.
+her:
+  n_sampled_goal: 4                 # hindsight transitions per real transition.
+                                    # 4 → 80% HER / 20% real — standard for pick-and-place.
+                                    # Now safe to use higher value since compute_reward matches
+                                    # the real success_bonus scale (no more reward scale mismatch).
+  goal_selection_strategy: "future" # 'future': goal = random future state in same episode
+                                    # (strongest signal for pick-and-place; agent learns
+                                    # to reach any object position it actually visited)
+
+# ── Paths ────────────────────────────────────────────────────────────────────
+paths:
+  results_dir:     "sac_results/"     # SAC-only training output (training_script.py)
+  her_results_dir: "sac_her_results/" # SAC+HER training output (her_training_script.py)
+  deploy_model_path: ""               # path to .zip for run_mode: deploy (required then)
+  resume_checkpoint: ""               # path to .zip checkpoint to resume from (leave empty to train from scratch)

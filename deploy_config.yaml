@@ -1,0 +1,134 @@
+# =============================================================================
+# deploy_config.yaml — Real-robot SAC deployment configuration
+# =============================================================================
+# Run with:
+#   python real_deploy.py [--config deploy_config.yaml] [options]
+#
+# All distances in metres, all angles in radians unless noted.
+# =============================================================================
+
+# Path to the SO-101 URDF (same file used for simulation training).
+urdf_path: "so_arm101.urdf"
+
+
+# ── Deployment control ────────────────────────────────────────────────────────
+deploy:
+  # Path to the trained SAC model (.zip).  Omit the .zip extension.
+  model_path: "sac_results/SAC_20_goated/final_model"
+
+  # Number of episodes to run before the script exits.
+  n_episodes: 5
+
+  # Target control frequency (Hz).  The sim ran at 60 Hz; keep this the same.
+  hz: 60.0
+
+  # Maximum steps per episode before the episode is ended (matches training).
+  max_steps: 1000
+
+  # Object-to-goal distance (m) reported as a soft success in the terminal.
+  # Does NOT terminate the episode — it keeps running until max_steps.
+  success_threshold: 0.05
+
+  # Show an OpenCV window with the ArUco overlay (useful for debugging).
+  # Also controllable via --debug-vis CLI flag.
+  debug_vis: false
+
+
+# ── Robot hardware ────────────────────────────────────────────────────────────
+robot:
+  # Serial port for the Feetech bus.
+  port: "/dev/ttyACM0"
+
+  # Path to the robot calibration JSON produced by LeRobot's calibration step.
+  calib_path: "~/.cache/huggingface/lerobot/calibration/robots/so_follower/follower_arm.json"
+
+  # LeRobot robot identifier (must match the calibration file name without .json).
+  robot_id: "follower_arm"
+
+  # ── Sim-to-real joint zero calibration ─────────────────────────────────────
+  # These are the real-arm motor readings (in degrees, LeRobot obs_units) at
+  # the moment when each URDF joint is at exactly 0 radians.
+  #
+  # How to calibrate:
+  #   1. Move the arm by hand (torque off) to the URDF zero configuration:
+  #      shoulder_pan  = arm pointing straight forward
+  #      shoulder_lift = upper arm horizontal
+  #      elbow_flex    = forearm horizontal (no bend)
+  #      wrist_flex    = wrist straight
+  #      wrist_roll    = wrist unrotated
+  #   2. Run keyboard_control.py (COMMAND_MODE = "obs_units", use_degrees=True).
+  #   3. Read off the five joint values and paste them below.
+  #
+  # Default [0, 0, 0, 0, 0] means "no calibration" — joint-position
+  # observations will be offset from training, but the arm will still move.
+  joint_zero_offsets_deg: [0.0, 0.0, 0.0, 0.0, 0.0]
+
+  # Per-step safety cap on joint displacement (degrees).
+  # Policy max_delta_q = 0.10 rad ≈ 5.73°.  8.6° gives a 50% headroom.
+  # Lower this (e.g. 5.0) for a more conservative first test.
+  max_delta_deg: 8.6
+
+  # Gripper motor observation value (RANGE_0_100 normalisation) when the
+  # gripper is fully OPEN.  Verify by opening the gripper and reading the
+  # motor value with keyboard_control.py.
+  gripper_open_obs: 100.0
+
+  # Gripper motor observation value when the gripper is fully CLOSED.
+  gripper_closed_obs: 0.0
+
+
+# ── RealSense camera ──────────────────────────────────────────────────────────
+camera:
+  width: 640
+  height: 480
+  fps: 30
+
+
+# ── ArUco markers ─────────────────────────────────────────────────────────────
+aruco:
+  # Dictionary: DICT_4X4_50 (hardcoded in real_perception.py).
+
+  # Marker IDs — print these from the DICT_4X4_50 set.
+  base_id: 0   # Fixed marker on the robot base (left side, as described).
+  obj_id:  1   # Marker attached to the object to be grasped.
+  goal_id: 2   # Marker placed at the goal location.
+
+  # Physical side length of the printed markers (metres).
+  # Measure from edge-to-edge of the black border.
+  marker_size_m: 0.05
+
+  # ── Base marker → robot-base frame transform ────────────────────────────
+  # Describes where the base marker is in the robot-base coordinate frame:
+  #
+  #   Robot-base frame:
+  #     origin : URDF world-link centre  (physical bolt plate of the arm)
+  #     +X     : right  (when facing the robot from the front)
+  #     +Y     : forward (into the workspace)
+  #     +Z     : up
+  #
+  # base_marker_pos_in_robot:
+  #   Measure (in metres) from the URDF origin to the centre of the printed
+  #   ArUco marker, expressed in robot-frame coordinates.
+  #   Example: marker is 3 cm to the right, 8 cm behind, and at the same
+  #            height as the URDF origin → [0.03, -0.08, 0.00]
+  base_marker_pos_in_robot: [0.0, 0.0, 0.0]  # <-- FILL IN AFTER MEASURING
+
+  # base_marker_rpy_in_robot:
+  #   Rotation [roll, pitch, yaw] of the marker frame relative to the robot
+  #   frame (radians).  Use [0, 0, 0] when:
+  #     • the marker is flat on a horizontal surface, AND
+  #     • the marker's printed X-edge is aligned with the robot's +X axis.
+  #   If the marker is rotated 90° clockwise (viewed from above): [0, 0, -1.5708]
+  #
+  #   ArUco convention: marker Z always points toward the camera (= +Z up
+  #   for an overhead camera), so roll and pitch are typically 0.
+  base_marker_rpy_in_robot: [0.0, 0.0, 0.0]  # <-- ADJUST IF MARKER IS ROTATED
+
+
+# ── Perception timeouts ───────────────────────────────────────────────────────
+perception:
+  # How long (seconds) to wait for the base marker before aborting.
+  base_marker_timeout_s: 10.0
+
+  # How long to wait for object and goal markers before skipping an episode.
+  object_marker_timeout_s: 10.0

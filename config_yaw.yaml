@@ -1,0 +1,110 @@
+# ============================================================================
+# SO-101 Pick-and-Place — Yaw Variant Configuration
+# Matches environment_yaw.py (20-dim obs: replaces visibility flag with object yaw).
+# No camera observations; all positions are ground-truth PyBullet values.
+# ============================================================================
+
+# ── Run mode ────────────────────────────────────────────────────────────────
+run_mode: "train"
+
+# ── Environment ─────────────────────────────────────────────────────────────
+env:
+  urdf_path: "so_arm101.urdf"
+  render: false
+
+  # Physics
+  sim_timestep: 0.004167
+  n_substeps: 4
+
+  # Episode
+  max_steps: 500
+  success_threshold: 0.03   # tighter target (was 0.05) — makes precise placing harder
+
+  # Robot
+  home_config: [0.0, -1.0, 1.0, 0.0, 0.0]
+  start_config_noise: 0.3
+  robot_base_pos: [0.0, -0.037, 0.625]
+  robot_base_orn: [0.0, 0.0, 1.5708]
+  max_delta_q: 0.10
+
+  # Scene geometry
+  table_height: 0.625
+  object_half_size: 0.018
+
+  # Spawn bounds
+  obj_spawn_bounds:
+    x: [-0.15, 0.15]
+    y: [0.15, 0.35]
+  goal_spawn_bounds:
+    x: [-0.15, 0.15]
+    y: [0.15, 0.35]
+  min_obj_goal_dist: 0.10
+  goal_z_range: [0.0, 0.0]   # flat goals — aerial goals conflict with fixed transport_height reward shaping
+
+  # Reachability rejection-sampling bounds
+  reach_min: 0.08
+  reach_max: 0.35
+
+  # Reward shaping weights
+  w_reach: 1.0
+  w_lift: 2.0
+  w_place: 2.0
+  w_action_reg: 0.002
+  w_proximity: 0.01
+  proximity_threshold: 0.06
+  w_pregrasp: 0.3
+  pregrasp_dist_threshold: 0.10
+  lift_height: 0.02
+  contact_force_max: 20.0
+  min_grasp_force: 2.0
+  min_gripper_closure: 0.55
+  grasp_bonus: 50.0
+  success_bonus: 100.0
+  collision_penalty: -1.0
+  drop_penalty: -49.0
+  debug_reward: false
+
+# ── SAC algorithm ───────────────────────────────────────────────────────────
+sac:
+  learning_rate: 1.5e-4
+  buffer_size: 1_000_000
+  learning_starts: 30_000            # must be > max_steps × n_envs (1000×28=28k) so HER has ≥1 complete episode
+  batch_size: 1024
+  tau: 0.01
+  gamma: 0.98
+  train_freq: 1
+  gradient_steps: 2
+  ent_coef: "auto"
+  target_entropy: "auto"
+  total_timesteps: 60_000_000
+  phase1_steps: 12_000_000    # grasping emerges ~6-7M steps; 12M ensures it's stable before Phase 2 starts
+  verbose: 1
+  device: "auto"
+
+# ── Network architecture ─────────────────────────────────────────────────────
+network:
+  net_arch: [512, 512]
+  activation_fn: "relu"
+  log_std_init: -1
+
+# ── Training logistics ───────────────────────────────────────────────────────
+training:
+  seed: 42
+  n_envs: 28
+  eval_freq: 1_250
+  checkpoint_freq: 6_250
+  n_eval_episodes: 10
+
+# ── HER ──────────────────────────────────────────────────────────────────────
+her:
+  n_sampled_goal: 2              # reduced from 4: fewer HER transitions → less forgetting pressure during phase 2
+  goal_selection_strategy: "final"  # was "future": only episode's last state used as hindsight goal
+                                    # prevents "leave object on table" failure mode where most future
+                                    # states are pre-grasp (object hasn't moved) → agent learns do-nothing
+
+# ── Paths ────────────────────────────────────────────────────────────────────
+paths:
+  results_dir:     "sac_yaw_results/"
+  her_results_dir: "sac_her_yaw_results/"
+  deploy_model_path: ""
+  resume_checkpoint: ""  # clear to train from scratch; old warmstart has incompatible obs space

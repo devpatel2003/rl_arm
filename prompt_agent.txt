@@ -1,0 +1,124 @@
+I am building a reinforcement learning project for a robotic pick-and-place task using 
+a SO-101 robotic arm. The environment (PickAndPlaceEnv) is already implemented in 
+environment.py as a standard Gymnasium environment. I need you to create three files:
+actor_critic.py, sac_agent.py, and training_script.py using Stable Baselines3's 
+built-in SAC implementation.
+
+
+PROJECT CONTEXT:
+- Algorithm: SAC (Soft Actor-Critic) via Stable Baselines3
+- Environment: PickAndPlaceEnv (custom Gymnasium env, already implemented)
+- Observation space: Box(18,), float32
+- Action space: Box(6,), float32, bounds [-0.05, 0.05] for joints, [0,1] for gripper
+- All hyperparameters come from config.yaml
+- Phase 3 will add SAC+HER alongside this baseline, so structure must support that
+
+
+FILE 1: actor_critic.py
+This file does NOT implement networks from scratch. Its sole purpose is to centralize 
+and document all network architecture decisions in one place, keeping them out of 
+sac_agent.py and training_script.py.
+
+Implement the following, all with complete Google-style docstrings:
+
+
+1. build_policy_kwargs(config: dict) -> dict
+   Returns a policy_kwargs dict for SB3's SAC. Configures:
+   - net_arch: list of hidden layer sizes (default: [256, 256], read from config)
+   - activation_fn: read from config as a string ('relu', 'tanh', 'elu'), mapped to the corresponding torch.nn class
+   - log_std_init: from config 
+
+3. get_architecture_summary(policy_kwargs: dict) -> str
+   Returns a human-readable string summarizing the configured architecture.
+   Used in training_script.py at startup for console output and logging.
+
+
+
+FILE 2: sac_agent.py
+A lightweight wrapper class around SB3's SAC. Custom evaluate() method that tracks 
+success_rate from the environment's info dict
+
+Implement the SACAgent class with these methods only, all with complete Google-style 
+docstrings:
+
+- __init__(self, env: gymnasium.Env, config: dict)
+  Reads all SAC hyperparameters from config. Calls build_policy_kwargs() from 
+  actor_critic.py. Instantiates stable_baselines3.SAC with typical hyperparameters
+  
+- train(self, total_timesteps: int, callback=None) -> None
+  Calls self.model.learn(). Accepts an optional SB3 callback or CallbackList.
+
+- evaluate(self, env: gymnasium.Env, n_episodes: int = 10) -> dict
+  Runs the agent in pure exploitation mode (deterministic=True) for n_episodes.
+  Manually tracks per-episode reward, length, and success using the 'success' 
+  key from the env's info dict. Returns a dict with:
+    'mean_reward', 'std_reward', 'success_rate', 'mean_episode_length'
+
+- save(self, path: str) -> None
+  Saves model to path using SB3's built-in save. Logs the save path.
+
+- load(self, path: str, env: gymnasium.Env) -> None
+  Loads model from path using SB3's built-in load. Re-attaches the environment.
+
+
+FILE 3: training_script.py
+The main entry point. All config loaded from config.yaml via utils.py. Structure 
+in clearly labelled sections with comments:
+
+SECTION 1 — INITIALIZATION & ENVIRONMENT CONFIRMATION
+- Load config via load_config() from utils.py
+- Set seeds via set_seed() from utils.py
+- Instantiate PickAndPlaceEnv
+- Print the following exactly 
+
+    === Environment Confirmation ===
+    Observation Space: <shape, dtype, low, high>
+    Action Space: <shape, dtype, low, high>
+    Device: <cpu/cuda/mps>
+    Architecture: <from get_architecture_summary()>
+    Reset observation shape: <shape>
+    Step executed successfully. Reward: <value>, Terminated: <value>
+    ================================
+
+SECTION 2 — CALLBACKS
+- EvalCallback: evaluates every eval_freq steps, saves best model to 
+  results_dir/best_model/
+- CheckpointCallback: saves every checkpoint_freq steps to 
+  results_dir/checkpoints/
+- All frequencies from config
+
+SECTION 3 — AGENT & TRAINING
+- Instantiate SACAgent(env, config)
+- Call agent.train(total_timesteps, callbacks)
+- Wrap in try/except KeyboardInterrupt to save model cleanly on exit
+
+SECTION 4 — EVALUATION & SAVE
+- Save final model to results_dir/final_model
+- Instantiate a fresh PickAndPlaceEnv for evaluation (separate from training env)
+- Call agent.evaluate() and print results
+- Call plot_training_results() from utils.py passing results_dir
+
+SECTION 5 — DEPLOYMENT MODE
+- If config run_mode == 'deploy', skip all training sections and instead:
+  - Load model from config's deploy_model_path
+  - Instantiate PickAndPlaceEnv with render=True
+  - Call agent.evaluate() and print results
+
+
+CONFIG: also create a well-commented config.yaml with all keys used across all 
+three files:
+  env:
+    urdf_path, max_steps, timestep, render,
+    object_spawn_bounds, goal_spawn_bounds, success_threshold
+  sac:
+    learning_rate, buffer_size, learning_starts, batch_size,
+    tau, gamma, train_freq, gradient_steps, ent_coef, total_timesteps
+  network:
+    net_arch, activation_fn, log_std_init
+  training:
+    eval_freq, checkpoint_freq, seed
+  paths:
+    results_dir, deploy_model_path
+  run_mode: 'train'
+
+
